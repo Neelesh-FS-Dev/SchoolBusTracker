@@ -1,6 +1,8 @@
 apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
+// Firebase — requires android/app/google-services.json to be present.
+apply plugin: "com.google.gms.google-services"
 
 /**
  * This is the configuration block to customize your React Native Android app.
@@ -117,3 +119,6 @@ dependencies {
         implementation jscFlavor
     }
 }
+
+// Bundle react-native-vector-icons font files into the APK.
+apply from: file("../../node_modules/react-native-vector-icons/fonts.gradle")

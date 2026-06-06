@@ -1,0 +1,78 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function me() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function myRole() {
+      return me().role;
+    }
+    function mySchool() {
+      return me().schoolId;
+    }
+    function isAdmin() {
+      return isSignedIn() && myRole() == 'admin';
+    }
+    function sameSchool(schoolId) {
+      return isSignedIn() && mySchool() == schoolId;
+    }
+
+    // Users: a user can read/write own doc; admins manage their school's users.
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if isSignedIn();
+      allow update, delete: if request.auth.uid == uid || isAdmin();
+    }
+
+    match /schools/{schoolId} {
+      allow read: if sameSchool(schoolId);
+      allow write: if isAdmin() && sameSchool(schoolId);
+    }
+
+    match /students/{studentId} {
+      allow read: if isSignedIn() &&
+        (sameSchool(resource.data.schoolId) || resource.data.parentId == request.auth.uid);
+      allow write: if isAdmin();
+    }
+
+    match /buses/{busId} {
+      allow read: if sameSchool(resource.data.schoolId);
+      // Drivers update their own bus location; admins manage buses.
+      allow update: if isAdmin() ||
+        (isSignedIn() && resource.data.driverId == request.auth.uid);
+      allow create, delete: if isAdmin();
+    }
+
+    match /routes/{routeId} {
+      allow read: if sameSchool(resource.data.schoolId);
+      allow write: if isAdmin();
+      match /stops/{stopId} {
+        allow read: if isSignedIn();
+        allow write: if isAdmin();
+      }
+    }
+
+    match /attendance/{date}/records/{recordId} {
+      allow read: if isSignedIn();
+      // Drivers + admins mark attendance.
+      allow write: if isSignedIn() && (myRole() == 'driver' || myRole() == 'admin');
+    }
+
+    match /sos/{sosId} {
+      allow read: if isSignedIn() && sameSchool(resource.data.schoolId);
+      allow create: if isSignedIn();
+      allow update: if isAdmin() ||
+        (isSignedIn() && resource.data.driverId == request.auth.uid);
+    }
+
+    match /notifications/{notifId} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn();
+    }
+  }
+}

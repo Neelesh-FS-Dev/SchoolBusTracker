@@ -1,97 +1,166 @@
-This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
+# 🚌 School Bus Tracker
 
-# Getting Started
+A production-grade React Native (CLI, **no Expo**) app for live school-bus tracking with three roles — **Parent**, **Driver**, and **School Admin** — backed by Firebase.
 
-> **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
+- **Parents** track their child's bus live on a map, see ETAs, get pickup/drop notifications, and review attendance history.
+- **Drivers** run morning/evening trips with background GPS sharing, mark attendance (manual + QR scan), and trigger SOS.
+- **Admins** manage routes/stops/buses/students/drivers, watch the whole fleet live, resolve SOS alerts, and pull reports.
 
-## Step 1: Start Metro
+---
 
-First, you will need to run **Metro**, the JavaScript build tool for React Native.
+## Tech stack
 
-To start the Metro dev server, run the following command from the root of your React Native project:
+| Area | Library |
+| --- | --- |
+| Navigation | React Navigation v6 (native-stack + bottom-tabs) |
+| State | Zustand |
+| Backend | Firebase (`@react-native-firebase/*`: app, auth, firestore, messaging, storage) |
+| Maps | `react-native-maps` (Google provider) |
+| Location | `@react-native-community/geolocation`, `react-native-permissions`, `react-native-background-geolocation` (driver) |
+| Notifications | `@react-native-firebase/messaging` + `@notifee/react-native` |
+| UI | `react-native-paper`, `react-native-vector-icons` |
+| Bottom sheet | `@gorhom/bottom-sheet` (+ reanimated, gesture-handler) |
+| Toast | `react-native-toast-message` |
+| Storage | `@react-native-async-storage/async-storage` |
+| Charts | `react-native-gifted-charts` |
+| QR | `react-native-vision-camera` (scan) + `react-native-qrcode-svg` (display) |
 
-```sh
-# Using npm
-npm start
+### Substitutions from the original spec (and why)
 
-# OR using Yarn
-yarn start
+- **`react-native-camera` → `react-native-vision-camera`.** `react-native-camera` is deprecated and does not build against RN 0.85 / new architecture. Vision Camera is the maintained successor; QR scanning lives in [src/components/shared/QRScannerModal.tsx](src/components/shared/QRScannerModal.tsx).
+- **`react-native-calling` → `Linking` (`tel:` / `telprompt:`).** There is no maintained `react-native-calling` package; direct calls use the built-in `Linking` API (see [sosService.callEmergency](src/services/sosService.ts) and the "Call driver" buttons). This also matches the SOS calling approach in the original spec.
+
+### All libraries pinned to latest (June 2026)
+
+Every third-party library is on its **latest** release. `react`, `react-native`, and the `@react-native/*` build tooling are intentionally **kept at the project's RN 0.85.3 version** — bumping the RN core requires matching native-template changes and is a separate, deliberate upgrade. Notable majors and the code changes they required:
+
+| Library | Version | What changed in our code |
+| --- | --- | --- |
+| React Navigation | v7 | Compatible APIs — no code change |
+| `@react-native-firebase/*` | v24 | Namespaced API still works; `DocumentSnapshot.exists` is a **method** again → `doc.exists()` |
+| `react-native-reanimated` | v4 | Requires **`react-native-worklets`** + its babel plugin (`react-native-worklets/plugin`, added to [babel.config.js](babel.config.js)). New-Arch only (already enabled) |
+| `react-native-vision-camera` | v5 | Nitro rewrite — `useCodeScanner` removed → scanning now uses **`useObjectOutput({ types: ['qr'] })`** + `isScannedCode()` with the `<Camera outputs={[...]} />` prop |
+| `react-native-background-geolocation` | v5 | Config regrouped into nested `geolocation` / `app` / `logger` blocks; constants are now enums (`DesiredAccuracy.High`, `LogLevel.Off`) |
+| `react-native-gesture-handler` | v3 | Compatible — `GestureHandlerRootView` unchanged |
+
+> After pulling these, run `cd ios && bundle exec pod install` again so the new native modules (incl. Worklets) link.
+
+---
+
+## Project structure
+
+```text
+src/
+  components/ui/        Button, Input, Badge, Card, Skeleton, Avatar, Screen, EmptyState
+  components/shared/    BusMarker, StopMarker, RoutePolyline, ETACard, StudentCard,
+                        AttendanceCard, SOSButton, NotificationItem, QRScannerModal
+  constants/            colors, config, mapStyles, theme
+  hooks/                useLiveTracking, useRoute, useETA, useAttendance, useNotifications
+  navigation/           RootNavigator, AuthNavigator, ParentTabs, DriverTabs, AdminTabs
+  screens/auth/         Splash, Login, OTPVerify, RoleSelect
+  screens/parent/       Home, LiveTracking, AttendanceHistory, Notifications, Profile, Children
+  screens/driver/       Home, ActiveRoute, AttendanceMark, SOS, Profile
+  screens/admin/        Dashboard, ManageRoutes, AddEditRoute, ManageDrivers,
+                        ManageStudents, AssignBus, LiveFleet, Reports
+  services/             firebase, authService, trackingService, attendanceService,
+                        routeService, studentService, busService, notificationService,
+                        sosService, etaService
+  store/                authStore, trackingStore, attendanceStore, notificationStore
+  types/                index.ts  (all Firestore models + navigation param lists)
+  utils/                formatTime, formatDate, calculateETA, distanceHelpers, permissions
+functions/              Firebase Cloud Functions (6) + tsconfig + package.json
+firestore.rules         Role-aware security rules
+firestore.indexes.json  Composite + collection-group indexes
+firebase.json           Firestore + Functions + emulator config
 ```
 
-## Step 2: Build and run your app
+---
 
-With Metro running, open a new terminal window/pane from the root of your React Native project, and use one of the following commands to build and run your Android or iOS app:
+## Setup
 
-### Android
-
-```sh
-# Using npm
-npm run android
-
-# OR using Yarn
-yarn android
-```
-
-### iOS
-
-For iOS, remember to install CocoaPods dependencies (this only needs to be run on first clone or after updating native deps).
-
-The first time you create a new project, run the Ruby bundler to install CocoaPods itself:
+### 1. Install JS deps
 
 ```sh
-bundle install
+npm install --legacy-peer-deps   # React 19 peers on some libs
 ```
 
-Then, and every time you update your native dependencies, run:
+### 2. Firebase project
+
+1. Create a Firebase project, then add an **Android app** (`com.schoolbustracker`) and an **iOS app**.
+2. Enable **Phone** and **Email/Password** sign-in (Authentication → Sign-in method).
+3. Create a **Cloud Firestore** database.
+4. Download config files:
+   - `google-services.json` → `android/app/google-services.json`
+   - `GoogleService-Info.plist` → add to the iOS target in Xcode (`ios/SchoolBusTracker/`)
+5. Deploy rules, indexes and functions:
+   ```sh
+   npm --prefix functions install
+   firebase deploy --only firestore:rules,firestore:indexes,functions
+   ```
+
+### 3. Google Maps API key
+
+Enable **Maps SDK for Android**, **Maps SDK for iOS**, and **Directions API**, then set the key in **three** places:
+
+- `android/app/src/main/AndroidManifest.xml` → `com.google.android.geo.API_KEY`
+- `ios/SchoolBusTracker/AppDelegate.swift` → `GMSServices.provideAPIKey(...)`
+- `src/constants/config.ts` → `googleMapsApiKey` (used by the Directions API call in `routeService`)
+
+> For iOS Google Maps you must also add the `GoogleMaps` pod. See `react-native-maps` iOS install docs; then `cd ios && bundle exec pod install`.
+
+### 4. iOS native
 
 ```sh
-bundle exec pod install
+bundle install                 # first time only
+cd ios && bundle exec pod install && cd ..
 ```
 
-For more information, please visit [CocoaPods Getting Started guide](https://guides.cocoapods.org/using/getting-started.html).
+`Info.plist` already declares the location/camera usage strings, background modes (`location`, `fetch`, `remote-notification`) and the vector-icon fonts.
+
+### 5. Background geolocation (driver)
+
+`react-native-background-geolocation` (Transistorsoft) is a licensed library — follow its install guide for the Android Gradle config and the iOS license setup. The foreground service permissions are already in the manifest.
+
+### 6. Run
 
 ```sh
-# Using npm
-npm run ios
-
-# OR using Yarn
-yarn ios
+npm start            # Metro
+npm run android      # or: npm run ios
+npm run typecheck    # tsc --noEmit
 ```
 
-If everything is set up correctly, you should see your new app running in the Android Emulator, iOS Simulator, or your connected device.
+---
 
-This is one way to run your app — you can also build it directly from Android Studio or Xcode.
+## Firestore data model
 
-## Step 3: Modify your app
+Collections: `users`, `schools`, `students`, `buses`, `routes` (+ `routes/{id}/stops` sub-collection), `attendance/{date}/records`, `sos`, `notifications`. Full TypeScript shapes live in [src/types/index.ts](src/types/index.ts).
 
-Now that you have successfully run the app, let's make changes!
+### How real-time tracking works
 
-Open `App.tsx` in your text editor of choice and make some changes. When you save, your app will automatically update and reflect these changes — this is powered by [Fast Refresh](https://reactnative.dev/docs/fast-refresh).
+- **Driver** taps *Start Trip* → `react-native-background-geolocation` streams fixes → `trackingService` writes `buses/{busId}` (`currentLat/Lng/heading/speed/lastUpdated`) every few seconds, even in the background (foreground service).
+- **Parent/Admin** subscribe to `buses/{busId}` (or the whole fleet) via Firestore `onSnapshot` → the animated `BusMarker` rotates to the heading and the map auto-pans. Stale data (>60s) shows a "Last seen X min ago" banner.
+- **ETA** is computed client-side from haversine distance ÷ effective speed ([calculateETA](src/utils/calculateETA.ts)).
 
-When you want to forcefully reload, for example to reset the state of your app, you can perform a full reload:
+---
 
-- **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Dev Menu**, accessed via <kbd>Ctrl</kbd> + <kbd>M</kbd> (Windows/Linux) or <kbd>Cmd ⌘</kbd> + <kbd>M</kbd> (macOS).
-- **iOS**: Press <kbd>R</kbd> in iOS Simulator.
+## Cloud Functions (`functions/`)
 
-## Congratulations! :tada:
+| Function | Trigger | Purpose |
+| --- | --- | --- |
+| `onAttendanceUpdate` | `attendance/{date}/records/{id}` write | Notify parent on pickup/drop status change |
+| `onSOSCreated` | `sos/{id}` create | Push to **all** school admins instantly |
+| `onBusUpdated` | `buses/{id}` update | Trip-started → notify route parents; trip-ended → attendance summary |
+| `onBusDelayed` | scheduled (10 min) | Detect schedule overrun, notify parents |
+| `scheduledAttendanceReset` | cron `0 0 * * *` (IST) | Seed daily `pending` attendance records |
 
-You've successfully run and modified your React Native App. :partying_face:
+> `onTripStarted` and `onTripEnded` from the spec are implemented inside the single `onBusUpdated` trigger (one write fans out to both cases) to avoid double-triggering on the same document update.
 
-### Now what?
+---
 
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [docs](https://reactnative.dev/docs/getting-started).
+## Notes & next steps
 
-# Troubleshooting
-
-If you're having issues getting the above steps to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
-
-# Learn More
-
-To learn more about React Native, take a look at the following resources:
-
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+- **Auth/sign-up:** First-time phone users land on `RoleSelect` to create their profile. In production, admins normally pre-create driver/parent/student records; placeholder parent/driver docs are created by the admin screens and later linked to a real auth uid on first sign-in.
+- **PDF/CSV export** (attendance & reports) builds the data in-memory and currently surfaces a toast — wire up `react-native-share` + a file/pdf module to persist/share.
+- **CSV bulk student import** is stubbed with a toast — add a document picker to parse the file.
+- **Delay analytics** in Admin → Reports is scaffolded; populate it from the `onBusDelayed` output / recorded stop arrival times.
+- A few screens show harmless `react-native/no-raw-text` lint **warnings** on ternary string comparisons inside `<Text>` — these are false positives.
